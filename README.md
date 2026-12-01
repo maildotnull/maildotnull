@@ -214,7 +214,7 @@ Cut a release with:
 scripts/release.sh 1.2.0
 ```
 
-The workflow needs three repository secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` (a Docker Hub access token with read/write scope), and `NPM_TOKEN` (an npm automation token that can publish `maildotnull` and the `@maildotnull` scope).
+The workflow needs two repository secrets: `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a Docker Hub access token with read/write scope). npm publishing uses [trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC, no token): each of the seven packages (`maildotnull` and `@maildotnull/{linux,darwin,win32}-{x64,arm64}`) has `maildotnull/maildotnull` + `release.yml` set as its trusted publisher on npmjs.com.
 
 ## Website
 

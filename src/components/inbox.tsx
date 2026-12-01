@@ -426,7 +426,7 @@ function CopyButton({ text }: { text: string }) {
       title={copied ? "Copied" : "Copy"}
       aria-label={copied ? "Copied" : "Copy"}
       className={cn(
-        "shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground",
+        "shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground",
         focusRing
       )}
     >
@@ -487,7 +487,7 @@ function McpInstall() {
         </p>
       )}
       <div className="mt-2 flex items-start gap-2 rounded-md border bg-background p-2">
-        <pre className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-xs leading-5 [font-variant-ligatures:none]">
+        <pre className="min-w-0 flex-1 whitespace-pre-wrap break-all py-px font-mono text-xs leading-5 [font-variant-ligatures:none]">
           {client.code}
         </pre>
         <CopyButton text={client.code} />
@@ -1436,7 +1436,7 @@ export function Inbox() {
               mcp
             </button>
             {info === "mcp" && (
-              <div className="absolute right-0 top-full z-50 mt-2 w-[28rem] max-w-[calc(100vw-2rem)] rounded-lg border bg-card p-4 shadow-lg">
+              <div className="absolute right-0 top-full z-50 mt-2 w-[38rem] max-w-[calc(100vw-2rem)] rounded-lg border bg-card p-4 shadow-lg">
                 <h3 className="text-sm font-semibold">MCP server for AI agents</h3>
                 <div className="mt-1">
                   <McpInstall />

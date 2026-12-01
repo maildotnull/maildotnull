@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # npm provenance
+      id-token: write # npm trusted publishing (OIDC) + provenance
     steps:
       - uses: actions/checkout@v5
 
@@ -56,6 +56,9 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
+      # Trusted publishing needs npm >= 11.5.1.
+      - run: npm install -g npm@latest
+
       - run: corepack enable && pnpm install --frozen-lockfile
 
       - run: pnpm exec vite build
@@ -63,10 +66,10 @@ jobs:
       - run: node scripts/build-npm.mjs "${GITHUB_REF_NAME}"
 
       # Platform packages first so the launcher's optionalDependencies resolve.
+      # Auth is OIDC trusted publishing (configured per package on npmjs.com),
+      # which also adds provenance automatically — no token needed.
       - name: Publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           for dir in dist/npm/*-*/ dist/npm/maildotnull/; do
-            (cd "$dir" && npm publish --access public --provenance)
+            (cd "$dir" && npm publish --access public)
           done
