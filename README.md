@@ -229,7 +229,7 @@ The workflow needs two repository secrets: `DOCKERHUB_USERNAME` and `DOCKERHUB_T
 
 ## Website
 
-The project page lives in `site/` and is deployed to GitHub Pages by `.github/workflows/pages.yml` on every push to `main` that touches `site/` or `assets/` (the page reuses the README's logo and screenshots). In the repository settings, set Pages → Source to "GitHub Actions".
+The project page at <https://maildotnull.github.io> lives in its own repository, [maildotnull/maildotnull.github.io](https://github.com/maildotnull/maildotnull.github.io). It uses copies of the logo and screenshots from `assets/` — copy them over when they change.
 
 ## License
 

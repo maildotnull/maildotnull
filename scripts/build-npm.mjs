@@ -28,7 +28,7 @@ const common = {
   version,
   license: "MIT",
   repository: { type: "git", url: "git+https://github.com/maildotnull/maildotnull.git" },
-  homepage: "https://maildotnull.github.io/maildotnull/",
+  homepage: "https://maildotnull.github.io/",
 };
 const writeJSON = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2) + "\n");
 

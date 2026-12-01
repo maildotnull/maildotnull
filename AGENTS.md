@@ -53,7 +53,7 @@ Client (TypeScript, under `src/`):
 - **i18n**: English only. Do not add an i18n framework.
 - **Configuration**: each setting is a flag in `main.go` with a `MAILDOTNULL_*` env fallback — `HTTP_PORT`, `SMTP_PORT`, `STARTTLS_PORT`, `SMTPS_PORT`, `BASE_PATH`, `MAX_MESSAGES`, `MAX_MESSAGE_SIZE`. `main.go` is the only place that reads them; packages get explicit values. Keep the README "Configuration" table and the `start()` options in `npm/maildotnull` in sync.
 - **Base path**: the SPA must use relative URLs (`api/messages`, not `/api/messages`) and Vite builds with `base: "./"`, so it works under `MAILDOTNULL_BASE_PATH`.
-- **Deployment**: none — this is a local dev tool, run via `pnpm dev` or `pnpm build && pnpm start`. Distribution happens on `v*` tags (Docker image + npm packages for `npx maildotnull`, built by `scripts/build-npm.mjs`; launcher in `npm/maildotnull`). The static project page in `site/` deploys to GitHub Pages — it is plain HTML/CSS, not part of the SPA conventions above.
+- **Deployment**: none — this is a local dev tool, run via `pnpm dev` or `pnpm build && pnpm start`. Distribution happens on `v*` tags (Docker image + npm packages for `npx maildotnull`, built by `scripts/build-npm.mjs`; launcher in `npm/maildotnull`). The project page (https://maildotnull.github.io) lives in the separate repo `maildotnull/maildotnull.github.io` (plain HTML/CSS, own Pages workflow) — not in this repo.
 
 # Basic Behaviour
 
