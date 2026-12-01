@@ -55,6 +55,8 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
+          # Auto-caching would call pnpm before corepack has installed it.
+          package-manager-cache: false
 
       # Trusted publishing needs npm >= 11.5.1.
       - run: npm install -g npm@latest
