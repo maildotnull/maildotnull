@@ -30,6 +30,14 @@ Use it as a drop-in **Resend mock**, **SendGrid mock**, **Mailjet mock**, **Mail
 
 ## Quick start
 
+### npx
+
+```bash
+npx maildotnull
+```
+
+Needs Node.js 18+. npm installs a prebuilt binary for your platform (Linux, macOS, Windows on x64 or arm64); Node only launches it.
+
 ### Docker
 
 ```bash
@@ -140,32 +148,74 @@ The UI talks to a small internal API you can also script against — handy for a
 - `GET /api/error-testing` — current error-testing state
 - `PUT /api/error-testing` — partial update, e.g. `{ "http": "rate-limit", "providers": { "resend": "off" }, "smtp": "timeout", "smtpAuth": "required", "delaySeconds": 30 }`
 
+## MCP server for AI agents
+
+MailDotNull serves an [MCP](https://modelcontextprotocol.io) server at `http://localhost:8025/mcp` (Streamable HTTP, always on). Coding agents can trigger a sign-up in your app, then wait for the email and follow its link or read its code — no copy-pasting from the inbox.
+
+| Tool | What it does |
+| --- | --- |
+| `list_messages` | List caught mail, newest first, optionally filtered by text |
+| `get_message` | Read one message: text, every link, 4–8 digit codes, headers, attachment names (`includeHtml` for the HTML body) |
+| `wait_for_message` | Return the newest message matching `to` / `subject`, waiting up to `timeoutSeconds` (default 30, max 120) for one to arrive |
+| `delete_messages` | Delete one message by `id`, or clear the inbox |
+
+Add it to Claude Code with `claude mcp add --transport http maildotnull http://localhost:8025/mcp`; other clients (Cursor, Windsurf, Codex, …) take the same URL as an HTTP MCP server.
+
+## Use it from Node tests
+
+The npm package also exports a small API to start and stop a server from a test runner's global setup:
+
+```js
+import { start } from "maildotnull";
+
+const mail = await start({ httpPort: 8125, smtpPort: 1125 }); // resolves once it answers
+// … point your app at mail.url / localhost:mail.smtpPort, run tests,
+// assert via fetch(`${mail.url}/api/messages`) …
+await mail.stop();
+```
+
+`start()` accepts the options from [Configuration](#configuration) in camelCase (`httpPort`, `smtpPort`, `startTLSPort`, `smtpsPort`, `basePath`, `maxMessages`, `maxMessageSize`) plus `logs` (show server output) and `timeout` (startup wait in ms, default 10000). It rejects if the HTTP port is already taken. TypeScript types are included.
+
 ## Configuration
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `MAILDOTNULL_SMTP_PORT` | `1025` | Plaintext SMTP port |
-| `MAILDOTNULL_STARTTLS_PORT` | `1587` | SMTP port with STARTTLS |
-| `MAILDOTNULL_SMTPS_PORT` | `1465` | SMTPS port (implicit TLS) |
-| `MAILDOTNULL_HTTP_PORT` | `8025` | Web UI + provider API port |
+Every setting is a command-line flag with an environment-variable fallback (flag wins), e.g. `npx maildotnull --http-port 9025` or `MAILDOTNULL_HTTP_PORT=9025`. Run `maildotnull --help` for the list.
 
-The web UI and provider APIs run on port 8025 by default (remap with Docker's `-p` if needed).
+| Flag | Variable | Default | Description |
+| --- | --- | --- | --- |
+| `--http-port` | `MAILDOTNULL_HTTP_PORT` | `8025` | Web UI, provider API, and MCP port |
+| `--smtp-port` | `MAILDOTNULL_SMTP_PORT` | `1025` | Plaintext SMTP port |
+| `--starttls-port` | `MAILDOTNULL_STARTTLS_PORT` | `1587` | SMTP port with STARTTLS |
+| `--smtps-port` | `MAILDOTNULL_SMTPS_PORT` | `1465` | SMTPS port (implicit TLS) |
+| `--base-path` | `MAILDOTNULL_BASE_PATH` | _(none)_ | Serve everything (UI, APIs, MCP) under a path prefix like `/mail`, for reverse proxies. SDK base URLs then include it: `http://host/mail` |
+| `--max-messages` | `MAILDOTNULL_MAX_MESSAGES` | `1000` | Messages kept in memory; the oldest are dropped |
+| `--max-message-size` | `MAILDOTNULL_MAX_MESSAGE_SIZE` | `104857600` | Largest accepted SMTP message in bytes (100 MB) |
+
+With Docker, remap ports with `-p` or pass flags after the image name: `docker run … maildotnull/maildotnull --base-path /mail`.
 
 ## Notes
 
-- Messages live in memory; a restart clears the inbox. The store keeps the most recent 1000 messages.
+- Messages live in memory; a restart clears the inbox. The store keeps the most recent 1000 messages (`--max-messages`).
 - The server is a single Go binary with the web UI embedded; SMTP always starts with it. In dev, the Vite plugin in `vite.config.ts` spawns the Go backend (`go run .`) and proxies API paths to it, so `pnpm dev` still gives you everything on port 8025.
 - HTML bodies always render inside a fully sandboxed iframe — caught mail can't run scripts or touch the app.
 
 ## Releases
 
-Pushing a `v*` tag triggers `.github/workflows/release.yml`, which builds the Docker image (amd64 + arm64) and pushes it to Docker Hub as `maildotnull/maildotnull:<version>`, `:<major>.<minor>`, and `:latest`. Cut a release with:
+Pushing a `v*` tag triggers `.github/workflows/release.yml`, which:
+
+- builds the Docker image (amd64 + arm64) and pushes it to Docker Hub as `maildotnull/maildotnull:<version>`, `:<major>.<minor>`, and `:latest`;
+- builds the npm packages with `scripts/build-npm.mjs` and publishes them: one `@maildotnull/<os>-<cpu>` package per platform holding the Go binary, plus the `maildotnull` launcher (`npm/maildotnull`) that pulls the matching one in via `optionalDependencies`.
+
+Cut a release with:
 
 ```bash
 scripts/release.sh 1.2.0
 ```
 
-The workflow needs two repository secrets: `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a Docker Hub access token with read/write scope).
+The workflow needs three repository secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` (a Docker Hub access token with read/write scope), and `NPM_TOKEN` (an npm automation token that can publish `maildotnull` and the `@maildotnull` scope).
+
+## Website
+
+The project page lives in `site/` and is deployed to GitHub Pages by `.github/workflows/pages.yml` on every push to `main` that touches `site/` or `assets/` (the page reuses the README's logo and screenshots). In the repository settings, set Pages → Source to "GitHub Actions".
 
 ## License
 

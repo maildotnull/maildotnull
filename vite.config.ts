@@ -40,13 +40,15 @@ function goBackendPlugin(): Plugin {
 
 const proxy = Object.fromEntries(
   // Prefix matches: /email also covers /emails and /email/batch; /v3 covers /v3.1.
-  ["/api", "/email", "/v2", "/v3"].map((prefix) => [
+  ["/api", "/email", "/v2", "/v3", "/mcp"].map((prefix) => [
     prefix,
     { target: `http://localhost:${GO_DEV_PORT}`, changeOrigin: false },
   ])
 );
 
 export default defineConfig({
+  // Relative asset URLs so the built SPA works under MAILDOTNULL_BASE_PATH.
+  base: "./",
   plugins: [react(), tailwindcss(), goBackendPlugin()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },

@@ -4,7 +4,7 @@ A local mail catcher (like Mailpit) that also emulates the HTTP send APIs of pop
 
 ## Stack
 
-- **Server**: Go 1.26+ (module `github.com/maildotnull/maildotnull`), single binary with the built SPA embedded via `go:embed`. Dependencies: `emersion/go-smtp` (SMTP listeners), `jhillyerd/enmime/v2` (MIME parsing), `google/uuid`.
+- **Server**: Go 1.26+ (module `github.com/maildotnull/maildotnull`), single binary with the built SPA embedded via `go:embed`. Dependencies: `emersion/go-smtp` (SMTP listeners), `jhillyerd/enmime/v2` (MIME parsing), `google/uuid`, `modelcontextprotocol/go-sdk` (MCP server).
 - **Client**: Vite 7 + React 19 SPA, TypeScript strict mode; **pnpm only** (version pinned via `packageManager` in package.json) — do not use npm or yarn. Node is a build/dev-time dependency only.
 - **UI**: Tailwind CSS 4 (via `@tailwindcss/vite`), `lucide-react` icons, `clsx` for conditional classes.
 - **No database, no auth, no test framework** — deliberate: the whole product is an ephemeral in-memory dev tool.
@@ -24,7 +24,9 @@ Go server (all backend code lives under `internal/`, entry point `main.go`):
 - `internal/mailutil` — address formatting/splitting and MIME parsing (enmime), including wire-casing header extraction shared by SMTP and SES raw sends.
 - `internal/faults` — error-testing state (simulated provider/SMTP failures) and the per-provider failure response shapes.
 - `internal/web` — the whole HTTP surface: `server.go` (routing table + SPA fallback + API-prefix 404s), `inbox.go`/`events.go`/`errortesting.go`/`linkcheck.go` (internal inbox API, documented in README's "Inbox API" section — keep both in sync), `providers.go` (all provider emulation handlers at the paths the real SDKs call: Resend `/emails`, SendGrid `/v3/mail/send`, Mailjet `/v3.1/send`, Mailgun `/v3/{domain}/messages`, Postmark `/email` + `/email/batch`, Brevo `/v3/smtp/email`, SES v2 `/v2/email/outbound-emails` with `Simple` and raw MIME). Literal routes beat the Mailgun `{domain}` wildcard via ServeMux precedence.
-- `main.go` — embeds `dist/client` (`go:embed`), boots SMTP + HTTP on port 8025 (`MAILDOTNULL_HTTP_PORT` to override).
+- `internal/web/mcp.go` — MCP server at `/mcp` (official `modelcontextprotocol/go-sdk`, stateless Streamable HTTP): `list_messages`, `get_message`, `wait_for_message`, `delete_messages`. Documented in README's "MCP server" section.
+- `main.go` — parses flags/env, embeds `dist/client` (`go:embed`), boots SMTP + HTTP on port 8025.
+- `npm/maildotnull` — the npm package: `bin/` CLI launcher for `npx maildotnull` and `index.js` (`start()`/`stop()` Node API, types in `index.d.ts`). `scripts/build-npm.mjs` builds it plus one binary package per platform.
 
 Client (TypeScript, under `src/`):
 
@@ -33,7 +35,7 @@ Client (TypeScript, under `src/`):
 - `src/lib/types.ts` — `MailSource`, `StoredEmail`, and related shared types (must mirror the Go JSON shapes).
 - `src/lib/error-testing.ts` — client-side types for the error-testing panel (state lives in `internal/faults`).
 - `src/lib/{mail-checks,dark-preview}.ts` — browser-only analysis/preview logic.
-- Dev mode: the Vite plugin in `vite.config.ts` spawns the Go backend (`go run .`, HTTP on 8026) and proxies `/api`, `/email*`, `/v2`, `/v3*` to it; Vite serves the SPA with HMR on 8025.
+- Dev mode: the Vite plugin in `vite.config.ts` spawns the Go backend (`go run .`, HTTP on 8026) and proxies `/api`, `/email*`, `/v2`, `/v3*`, `/mcp` to it; Vite serves the SPA with HMR on 8025.
 
 ## Conventions
 
@@ -49,8 +51,9 @@ Client (TypeScript, under `src/`):
 - **Error handling**: validate at the HTTP/SMTP boundary and return the provider's real error shape; trust types internally. No defensive try/catch for impossible states.
 - **Security**: rendered HTML bodies must stay inside the fully sandboxed iframe — never relax the `sandbox` attribute or render message HTML directly.
 - **i18n**: English only. Do not add an i18n framework.
-- **Environment variables**: `MAILDOTNULL_SMTP_PORT`, `MAILDOTNULL_STARTTLS_PORT`, `MAILDOTNULL_SMTPS_PORT`, `MAILDOTNULL_HTTP_PORT` — nothing else. Document any new var in the README.
-- **Deployment**: none — this is a local dev tool, run via `pnpm dev` or `pnpm build && pnpm start`.
+- **Configuration**: each setting is a flag in `main.go` with a `MAILDOTNULL_*` env fallback — `HTTP_PORT`, `SMTP_PORT`, `STARTTLS_PORT`, `SMTPS_PORT`, `BASE_PATH`, `MAX_MESSAGES`, `MAX_MESSAGE_SIZE`. `main.go` is the only place that reads them; packages get explicit values. Keep the README "Configuration" table and the `start()` options in `npm/maildotnull` in sync.
+- **Base path**: the SPA must use relative URLs (`api/messages`, not `/api/messages`) and Vite builds with `base: "./"`, so it works under `MAILDOTNULL_BASE_PATH`.
+- **Deployment**: none — this is a local dev tool, run via `pnpm dev` or `pnpm build && pnpm start`. Distribution happens on `v*` tags (Docker image + npm packages for `npx maildotnull`, built by `scripts/build-npm.mjs`; launcher in `npm/maildotnull`). The static project page in `site/` deploys to GitHub Pages — it is plain HTML/CSS, not part of the SPA conventions above.
 
 # Basic Behaviour
 

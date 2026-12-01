@@ -11,11 +11,11 @@ import (
 	"github.com/google/uuid"
 )
 
-// Oldest messages are dropped beyond these caps; raise them if you need
-// longer sessions. maxBytes bounds body/attachment memory, not exact RSS.
+// Oldest messages are dropped beyond these caps. The message cap is
+// configurable (New); maxBytes bounds body/attachment memory, not exact RSS.
 const (
-	maxMessages = 1000
-	maxBytes    = 200 << 20
+	DefaultMaxMessages = 1000
+	maxBytes           = 200 << 20
 )
 
 // Attachment content is stored decoded; encoding/json marshals []byte as
@@ -67,14 +67,15 @@ type Summary struct {
 
 // Store is the in-memory mailbox with change notification for the SSE stream.
 type Store struct {
-	mu     sync.Mutex
-	emails []*Email
-	bytes  int // sum of emails[i].size
-	subs   map[chan struct{}]struct{}
+	mu          sync.Mutex
+	emails      []*Email
+	bytes       int // sum of emails[i].size
+	maxMessages int
+	subs        map[chan struct{}]struct{}
 }
 
-func New() *Store {
-	return &Store{subs: make(map[chan struct{}]struct{})}
+func New(maxMessages int) *Store {
+	return &Store{maxMessages: maxMessages, subs: make(map[chan struct{}]struct{})}
 }
 
 // Subscribe returns a channel that receives a signal on every mailbox change.
@@ -144,7 +145,7 @@ func (s *Store) Add(email Email) Email {
 	defer s.mu.Unlock()
 	s.emails = append([]*Email{&email}, s.emails...)
 	s.bytes += email.size
-	for len(s.emails) > 1 && (len(s.emails) > maxMessages || s.bytes > maxBytes) {
+	for len(s.emails) > 1 && (len(s.emails) > s.maxMessages || s.bytes > maxBytes) {
 		last := len(s.emails) - 1
 		s.bytes -= s.emails[last].size
 		s.emails = s.emails[:last]
@@ -250,6 +251,15 @@ var (
 	)
 )
 
+// HTMLText returns the visible text of an HTML body: style/script/head blocks
+// and comments are dropped before tags are stripped. Whitespace is not collapsed.
+func HTMLText(html string) string {
+	text := reBlocks.ReplaceAllString(html, " ")
+	text = reComments.ReplaceAllString(text, " ")
+	text = reTags.ReplaceAllString(text, " ")
+	return entities.Replace(text)
+}
+
 // snippet extracts visible text only: drop style/script/head blocks and
 // comments before stripping tags. Mirrors the TS snippetSource logic.
 func snippet(e *Email) string {
@@ -258,10 +268,7 @@ func snippet(e *Email) string {
 		if e.HTML == "" {
 			return ""
 		}
-		source = reBlocks.ReplaceAllString(e.HTML, " ")
-		source = reComments.ReplaceAllString(source, " ")
-		source = reTags.ReplaceAllString(source, " ")
-		source = entities.Replace(source)
+		source = HTMLText(e.HTML)
 	}
 	source = strings.TrimSpace(reSpace.ReplaceAllString(source, " "))
 	if len(source) > 140 {

@@ -16,7 +16,6 @@ import (
 	"log"
 	"math/big"
 	"net"
-	"os"
 	"strings"
 	"time"
 
@@ -28,11 +27,10 @@ import (
 	"github.com/maildotnull/maildotnull/internal/store"
 )
 
-func port(env string, fallback string) string {
-	if v := os.Getenv(env); v != "" {
-		return v
-	}
-	return fallback
+// Config holds the listener ports and the per-message size limit.
+type Config struct {
+	Port, StartTLSPort, SMTPSPort string
+	MaxMessageBytes               int64
 }
 
 type backend struct {
@@ -167,11 +165,11 @@ func selfSignedCert() (tls.Certificate, error) {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, nil
 }
 
-func newServer(st *store.Store, tlsConfig *tls.Config) *smtp.Server {
+func newServer(st *store.Store, tlsConfig *tls.Config, maxMessageBytes int64) *smtp.Server {
 	server := smtp.NewServer(&backend{store: st})
 	server.Domain = "maildotnull"
-	// Accept any sender/recipient and generous sizes — this is a catcher.
-	server.MaxMessageBytes = 100 << 20
+	// Accept any sender/recipient — this is a catcher.
+	server.MaxMessageBytes = maxMessageBytes
 	server.MaxRecipients = 1000
 	// Advertise AUTH on the plaintext connection so clients configured with
 	// user/password (like Mailpit setups) can log in without TLS.
@@ -207,9 +205,8 @@ func listen(server *smtp.Server, addr, label string, implicitTLS bool) {
 	}()
 }
 
-// Start boots the three SMTP listeners. Ports are overridable via
-// MAILDOTNULL_SMTP_PORT, MAILDOTNULL_STARTTLS_PORT, MAILDOTNULL_SMTPS_PORT.
-func Start(st *store.Store) error {
+// Start boots the three SMTP listeners.
+func Start(st *store.Store, cfg Config) error {
 	cert, err := selfSignedCert()
 	if err != nil {
 		return fmt.Errorf("generate self-signed cert: %w", err)
@@ -219,15 +216,15 @@ func Start(st *store.Store) error {
 	// Port 1025: plaintext only. STARTTLS must NOT be advertised here — clients like
 	// nodemailer upgrade opportunistically and then reject the self-signed cert,
 	// breaking every existing "host: localhost, port: 1025" setup.
-	plain := newServer(st, nil)
-	listen(plain, ":"+port("MAILDOTNULL_SMTP_PORT", "1025"), "SMTP", false)
+	plain := newServer(st, nil, cfg.MaxMessageBytes)
+	listen(plain, ":"+cfg.Port, "SMTP", false)
 
 	// Port 1587: STARTTLS. Port 1465: implicit TLS.
-	starttls := newServer(st, tlsConfig)
-	listen(starttls, ":"+port("MAILDOTNULL_STARTTLS_PORT", "1587"), "SMTP-STARTTLS", false)
+	starttls := newServer(st, tlsConfig, cfg.MaxMessageBytes)
+	listen(starttls, ":"+cfg.StartTLSPort, "SMTP-STARTTLS", false)
 
-	smtps := newServer(st, tlsConfig)
-	listen(smtps, ":"+port("MAILDOTNULL_SMTPS_PORT", "1465"), "SMTPS", true)
+	smtps := newServer(st, tlsConfig, cfg.MaxMessageBytes)
+	listen(smtps, ":"+cfg.SMTPSPort, "SMTPS", true)
 
 	return nil
 }

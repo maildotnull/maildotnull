@@ -38,3 +38,35 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  npm:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - run: corepack enable && pnpm install --frozen-lockfile
+
+      - run: pnpm exec vite build
+
+      - run: node scripts/build-npm.mjs "${GITHUB_REF_NAME}"
+
+      # Platform packages first so the launcher's optionalDependencies resolve.
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          for dir in dist/npm/*-*/ dist/npm/maildotnull/; do
+            (cd "$dir" && npm publish --access public --provenance)
+          done

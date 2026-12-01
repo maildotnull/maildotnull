@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import {
   CheckCheck,
   CircleCheck,
@@ -13,6 +14,8 @@ import {
   Loader2,
   Mail,
   MailOpen,
+  Maximize2,
+  Minimize2,
   Monitor,
   Moon,
   Paperclip,
@@ -140,6 +143,75 @@ function errorTestingActive(state: ErrorTestingState | null): boolean {
   return Object.values(state.providers).some((m) =>
     m === "inherit" ? state.http !== "off" : m !== "off"
   );
+}
+
+const RESIZE_KEY_STEP: Partial<Record<string, number>> = {
+  ArrowLeft: -16,
+  ArrowUp: -16,
+  ArrowRight: 16,
+  ArrowDown: 16,
+};
+
+/**
+ * Drag-to-resize for one panel edge, persisted in localStorage. `size` is null
+ * while the panel keeps its natural size; double-clicking the handle resets it.
+ */
+function useResizable<T extends HTMLElement>(
+  key: string,
+  axis: "x" | "y",
+  limits: (el: T) => { min: number; max: number }
+) {
+  const [el, setEl] = useState<T | null>(null);
+  const [size, setSize] = useState<number | null>(() => {
+    const stored = localStorage.getItem(key);
+    return stored === null ? null : Number(stored);
+  });
+
+  useEffect(() => {
+    if (size === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, String(Math.round(size)));
+  }, [key, size]);
+
+  const measure = () => {
+    const rect = el!.getBoundingClientRect();
+    return axis === "x" ? rect.width : rect.height;
+  };
+  const clamp = (value: number) => {
+    const { min, max } = limits(el!);
+    return Math.min(Math.max(value, min), max);
+  };
+
+  const handleProps = {
+    role: "separator",
+    "aria-orientation": axis === "x" ? ("vertical" as const) : ("horizontal" as const),
+    tabIndex: 0,
+    onPointerDown(e: ReactPointerEvent<HTMLElement>) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      // Pointer capture keeps the drag alive while the cursor crosses the mail iframe.
+      const handle = e.currentTarget;
+      handle.setPointerCapture(e.pointerId);
+      const start = axis === "x" ? e.clientX : e.clientY;
+      const startSize = measure();
+      const move = (ev: PointerEvent) =>
+        setSize(clamp(startSize + (axis === "x" ? ev.clientX : ev.clientY) - start));
+      const end = () => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("lostpointercapture", end);
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("lostpointercapture", end);
+    },
+    onDoubleClick: () => setSize(null),
+    onKeyDown(e: ReactKeyboardEvent<HTMLElement>) {
+      const step = RESIZE_KEY_STEP[e.key];
+      if (step === undefined) return;
+      e.preventDefault();
+      setSize(clamp(measure() + step));
+    },
+  };
+
+  return [setEl, size, handleProps] as const;
 }
 
 function formatSize(bytes: number): string {
@@ -509,7 +581,7 @@ function LinkCheckPane({ detail }: { detail: EmailDetail }) {
   const check = async () => {
     setChecking(true);
     try {
-      const res = await fetch("/api/link-check", {
+      const res = await fetch("api/link-check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ urls: checkable.map((l) => l.href) }),
@@ -681,7 +753,7 @@ function DownloadMenu({ detail }: { detail: EmailDetail }) {
             <a
               key={a.index}
               role="menuitem"
-              href={`/api/messages/${detail.id}/attachments/${a.index}`}
+              href={`api/messages/${detail.id}/attachments/${a.index}`}
               onClick={() => setOpen(false)}
               className={itemClass}
             >
@@ -701,13 +773,22 @@ function DetailPane({
   onDelete,
   onClose,
   onToggleRead,
+  fullscreen,
+  onToggleFullscreen,
 }: {
   detail: EmailDetail;
   read: boolean;
   onDelete: () => void;
   onClose: () => void;
   onToggleRead: () => void;
+  fullscreen: boolean;
+  onToggleFullscreen: () => void;
 }) {
+  // Dragging the handle below the header up shrinks the address/attachment rows.
+  const [metaRef, metaHeight, metaHandleProps] = useResizable<HTMLDivElement>("maildotnull:meta-height", "y", (el) => ({
+    min: 0,
+    max: el.scrollHeight,
+  }));
   const [tab, setTab] = useState<Tab>(detail.html ? "html" : detail.text ? "text" : "headers");
   const [device, setDevice] = useState<Device>("desktop");
   // null = follow the app theme; true/false = explicit override for the mail only.
@@ -759,6 +840,18 @@ function DetailPane({
             </h2>
           </div>
           <div className="flex shrink-0 gap-1">
+            <button
+              onClick={onToggleFullscreen}
+              title={fullscreen ? "Exit full screen" : "Full screen"}
+              aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+              aria-pressed={fullscreen}
+              className={cn(
+                "rounded-md p-2 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground",
+                focusRing
+              )}
+            >
+              {fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+            </button>
             <DownloadMenu detail={detail} />
             <button
               onClick={onToggleRead}
@@ -795,31 +888,37 @@ function DetailPane({
             </button>
           </div>
         </div>
-        <div className="mt-2 space-y-0.5">
-          {addressRow("From", detail.from)}
-          {addressRow("To", detail.to.join(", "))}
-          {addressRow("Cc", detail.cc.join(", ") || undefined)}
-          {addressRow("Bcc", detail.bcc.join(", ") || undefined)}
-          {addressRow("Reply-To", detail.replyTo)}
-        </div>
-        {detail.attachments.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {detail.attachments.map((a) => (
-              <a
-                key={a.index}
-                href={`/api/messages/${detail.id}/attachments/${a.index}`}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-xs transition-colors hover:border-ring hover:text-primary",
-                  focusRing
-                )}
-              >
-                <Paperclip className="size-3 text-muted-foreground" />
-                <span className="max-w-48 truncate font-mono">{a.filename}</span>
-                <span className="text-muted-foreground">{formatSize(a.size)}</span>
-              </a>
-            ))}
+        <div
+          ref={metaRef}
+          style={metaHeight === null ? undefined : { maxHeight: metaHeight }}
+          className="overflow-y-auto"
+        >
+          <div className="mt-2 space-y-0.5">
+            {addressRow("From", detail.from)}
+            {addressRow("To", detail.to.join(", "))}
+            {addressRow("Cc", detail.cc.join(", ") || undefined)}
+            {addressRow("Bcc", detail.bcc.join(", ") || undefined)}
+            {addressRow("Reply-To", detail.replyTo)}
           </div>
-        )}
+          {detail.attachments.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {detail.attachments.map((a) => (
+                <a
+                  key={a.index}
+                  href={`api/messages/${detail.id}/attachments/${a.index}`}
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-xs transition-colors hover:border-ring hover:text-primary",
+                    focusRing
+                  )}
+                >
+                  <Paperclip className="size-3 text-muted-foreground" />
+                  <span className="max-w-48 truncate font-mono">{a.filename}</span>
+                  <span className="text-muted-foreground">{formatSize(a.size)}</span>
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="mt-4 flex flex-wrap items-center gap-1">
           {tabs
             .filter((t) => t.enabled)
@@ -894,6 +993,16 @@ function DetailPane({
           )}
         </div>
       </div>
+      <div
+        {...metaHandleProps}
+        aria-label="Resize message header"
+        title="Drag to resize · double-click to reset"
+        className={cn(
+          "relative z-10 -mt-1.5 h-1.5 shrink-0 cursor-row-resize touch-none transition-colors hover:bg-primary/40 active:bg-primary/60",
+          focusRing,
+          "focus-visible:bg-primary/40"
+        )}
+      />
       <div className="min-h-0 flex-1 overflow-auto">
         {tab === "html" && detail.html && (
           <div className="flex h-full justify-center overflow-auto bg-muted/50">
@@ -964,6 +1073,12 @@ export function Inbox() {
   const [query, setQuery] = useState("");
   const [info, setInfo] = useState<"smtp" | "http" | "errors" | null>(null);
   const [errorTesting, setErrorTesting] = useState<ErrorTestingState | null>(null);
+  const [fullscreenPref, setFullscreen] = useState(false);
+  const fullscreen = fullscreenPref && detail !== null;
+  const [sidebarRef, sidebarWidth, sidebarHandleProps] = useResizable<HTMLElement>("maildotnull:sidebar-width", "x", () => ({
+    min: 240,
+    max: Math.max(240, window.innerWidth - 400),
+  }));
   const selectedIdRef = useRef(selectedId);
   // Open the newest message once on page load; never again (the logo resets to the start page).
   const autoOpenPending = useRef(true);
@@ -975,7 +1090,7 @@ export function Inbox() {
   const select = useCallback(async (id: string) => {
     setSelectedId(id);
     setUrlId(id);
-    const res = await fetch(`/api/messages/${id}`);
+    const res = await fetch(`api/messages/${id}`);
     if (res.ok) {
       setDetail(await res.json());
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, read: true } : m)));
@@ -986,11 +1101,11 @@ export function Inbox() {
     let res: Response;
     try {
       // Error-testing changes also emit the SSE change event, so refresh both here.
-      fetch("/api/error-testing")
+      fetch("api/error-testing")
         .then((r) => (r.ok ? r.json() : null))
         .then((s) => s && setErrorTesting(s))
         .catch(() => {});
-      res = await fetch("/api/messages");
+      res = await fetch("api/messages");
     } catch {
       return; // server restarting; the SSE onerror fallback retries
     }
@@ -1012,7 +1127,7 @@ export function Inbox() {
 
   useEffect(() => {
     const initial = setTimeout(refresh, 0);
-    const source = new EventSource("/api/events");
+    const source = new EventSource("api/events");
     source.addEventListener("change", refresh);
     // If the stream drops (server restart), fall back to reconnect + refresh.
     source.onerror = () => setTimeout(refresh, 1000);
@@ -1032,7 +1147,7 @@ export function Inbox() {
 
   const remove = useCallback(
     async (id: string) => {
-      await fetch(`/api/messages/${id}`, { method: "DELETE" });
+      await fetch(`api/messages/${id}`, { method: "DELETE" });
       if (selectedIdRef.current === id) {
         setSelectedId(null);
         setDetail(null);
@@ -1044,7 +1159,7 @@ export function Inbox() {
   );
 
   const setRead = useCallback(async (id: string, read: boolean) => {
-    await fetch(`/api/messages/${id}`, {
+    await fetch(`api/messages/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ read }),
@@ -1053,7 +1168,7 @@ export function Inbox() {
   }, []);
 
   const changeErrorTesting = useCallback(async (patch: ErrorTestingPatch) => {
-    const res = await fetch("/api/error-testing", {
+    const res = await fetch("api/error-testing", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
@@ -1062,13 +1177,13 @@ export function Inbox() {
   }, []);
 
   const markAllRead = useCallback(async () => {
-    await fetch("/api/messages", { method: "PATCH" });
+    await fetch("api/messages", { method: "PATCH" });
     setMessages((prev) => prev.map((m) => (m.read ? m : { ...m, read: true })));
   }, []);
 
   const clearAll = useCallback(async () => {
     if (!window.confirm("Delete all messages? This cannot be undone.")) return;
-    await fetch("/api/messages", { method: "DELETE" });
+    await fetch("api/messages", { method: "DELETE" });
     setSelectedId(null);
     setDetail(null);
     setUrlId(null);
@@ -1093,6 +1208,16 @@ export function Inbox() {
     setUrlId(null);
   }, []);
 
+  // Leave full screen on Escape.
+  useEffect(() => {
+    if (!fullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFullscreen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [fullscreen]);
+
   // Close the connection-info popovers on Escape.
   useEffect(() => {
     if (!info) return;
@@ -1110,7 +1235,12 @@ export function Inbox() {
 
   return (
     <div className="relative z-10 flex h-dvh flex-col">
-      <header className="flex items-center gap-2 border-b bg-card px-3 py-2.5 sm:gap-3 sm:px-4">
+      <header
+        className={cn(
+          "flex items-center gap-2 border-b bg-card px-3 py-2.5 sm:gap-3 sm:px-4",
+          fullscreen && "hidden"
+        )}
+      >
         <button
           onClick={goHome}
           title="Show start page"
@@ -1258,9 +1388,16 @@ export function Inbox() {
 
       <div className="flex min-h-0 flex-1">
         <aside
+          ref={sidebarRef}
+          style={
+            sidebarWidth === null
+              ? undefined
+              : ({ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties)
+          }
           className={cn(
-            "flex w-full flex-col border-r bg-card lg:w-96 lg:shrink-0",
-            selectedId && "hidden lg:flex"
+            "flex w-full flex-col border-r bg-card lg:w-[var(--sidebar-width,24rem)] lg:shrink-0",
+            selectedId && "hidden lg:flex",
+            fullscreen && "lg:hidden"
           )}
         >
           <div className="border-b p-3">
@@ -1339,6 +1476,17 @@ export function Inbox() {
             ))}
           </div>
         </aside>
+        <div
+          {...sidebarHandleProps}
+          aria-label="Resize message list"
+          title="Drag to resize · double-click to reset"
+          className={cn(
+            "relative z-10 -ml-1 hidden w-1.5 shrink-0 cursor-col-resize touch-none transition-colors hover:bg-primary/40 active:bg-primary/60 lg:block",
+            focusRing,
+            "focus-visible:bg-primary/40",
+            fullscreen && "lg:hidden"
+          )}
+        />
 
         <main className={cn("min-w-0 flex-1", !selectedId && "hidden lg:block")}>
           {detail ? (
@@ -1352,6 +1500,8 @@ export function Inbox() {
                 setRead(detail.id, !read);
               }}
               onClose={goHome}
+              fullscreen={fullscreen}
+              onToggleFullscreen={() => setFullscreen(!fullscreen)}
             />
           ) : (
             <CheatSheet />

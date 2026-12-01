@@ -20,7 +20,9 @@ type server struct {
 
 // NewHandler builds the full routing table. spa is the built client
 // (dist/client), served for all non-API paths with index.html as fallback.
-func NewHandler(st *store.Store, spa fs.FS) http.Handler {
+// A non-empty basePath (e.g. "/mail") serves everything under that prefix,
+// for reverse proxies; the SPA uses relative URLs so it works either way.
+func NewHandler(st *store.Store, spa fs.FS, basePath string) http.Handler {
 	s := &server{store: st}
 	mux := http.NewServeMux()
 
@@ -36,6 +38,9 @@ func NewHandler(st *store.Store, spa fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/error-testing", s.getErrorTesting)
 	mux.HandleFunc("PUT /api/error-testing", s.putErrorTesting)
 	mux.HandleFunc("POST /api/link-check", s.handleLinkCheck)
+
+	// MCP server for AI agents (see mcp.go).
+	mux.Handle("/mcp", s.mcpHandler())
 
 	// Provider emulation at the paths the real SDKs call. Literal patterns
 	// (e.g. /v3/mail/send) take precedence over the Mailgun {domain} wildcard.
@@ -69,5 +74,13 @@ func NewHandler(st *store.Store, spa fs.FS) http.Handler {
 		http.ServeFileFS(w, r, spa, "index.html")
 	})
 
-	return mux
+	basePath = strings.TrimRight(basePath, "/")
+	if basePath == "" {
+		return mux
+	}
+	root := http.NewServeMux()
+	root.Handle(basePath+"/", http.StripPrefix(basePath, mux))
+	root.Handle(basePath, http.RedirectHandler(basePath+"/", http.StatusMovedPermanently))
+	root.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
+	return root
 }

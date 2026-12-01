@@ -8,6 +8,10 @@ const eslintConfig = defineConfig([
   js.configs.recommended,
   ...tseslint.configs.recommended,
   reactHooks.configs.flat["recommended-latest"],
+  {
+    files: ["npm/**/*.js", "scripts/**/*.mjs"],
+    languageOptions: { globals: { console: "readonly", process: "readonly", fetch: "readonly", AbortSignal: "readonly" } },
+  },
 ]);
 
 export default eslintConfig;
