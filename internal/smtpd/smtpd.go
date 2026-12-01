@@ -16,6 +16,7 @@ import (
 	"log"
 	"math/big"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,6 +45,7 @@ func (b *backend) NewSession(_ *smtp.Conn) (smtp.Session, error) {
 type session struct {
 	store         *store.Store
 	authenticated bool
+	rcpts         []string // envelope recipients (RCPT TO) of the current message
 }
 
 func (s *session) AuthMechanisms() []string {
@@ -110,7 +112,30 @@ func (s *session) Mail(_ string, _ *smtp.MailOptions) error {
 	return nil
 }
 
-func (s *session) Rcpt(_ string, _ *smtp.RcptOptions) error { return nil }
+func (s *session) Rcpt(to string, _ *smtp.RcptOptions) error {
+	s.rcpts = append(s.rcpts, to)
+	return nil
+}
+
+// hiddenRecipients returns the envelope recipients that appear in no address
+// header — i.e. the Bcc recipients, which a client strips from the message.
+func hiddenRecipients(rcpts []string, headers ...[]string) []string {
+	var hidden []string
+	for _, rcpt := range rcpts {
+		r := strings.ToLower(rcpt)
+		listed := false
+		for _, list := range headers {
+			listed = listed || slices.ContainsFunc(list, func(addr string) bool {
+				addr = strings.ToLower(addr)
+				return addr == r || strings.HasSuffix(addr, "<"+r+">")
+			})
+		}
+		if !listed && !slices.Contains(hidden, rcpt) {
+			hidden = append(hidden, rcpt)
+		}
+	}
+	return hidden
+}
 
 func (s *session) Data(r io.Reader) error {
 	// Buffer the message so the raw MIME can be stored alongside the parsed form.
@@ -127,7 +152,7 @@ func (s *session) Data(r io.Reader) error {
 		From:        parsed.From,
 		To:          parsed.To,
 		Cc:          parsed.Cc,
-		Bcc:         parsed.Bcc,
+		Bcc:         append(parsed.Bcc, hiddenRecipients(s.rcpts, parsed.To, parsed.Cc, parsed.Bcc)...),
 		ReplyTo:     parsed.ReplyTo,
 		Subject:     parsed.Subject,
 		Text:        parsed.Text,
@@ -139,7 +164,7 @@ func (s *session) Data(r io.Reader) error {
 	return nil
 }
 
-func (s *session) Reset()        {}
+func (s *session) Reset()        { s.rcpts = nil }
 func (s *session) Logout() error { return nil }
 
 // selfSignedCert generates an ephemeral in-memory self-signed cert —

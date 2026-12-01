@@ -12,7 +12,7 @@ import (
 
 // apiPrefixes are path prefixes owned by the API; unknown paths under them
 // must 404 instead of falling into the SPA.
-var apiPrefixes = []string{"/api/", "/email", "/emails", "/v2/", "/v3/", "/v3.1/"}
+var apiPrefixes = []string{"/api/", "/mcp/", "/email", "/emails", "/v2/", "/v3/", "/v3.1/"}
 
 type server struct {
 	store *store.Store

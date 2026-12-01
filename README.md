@@ -154,10 +154,13 @@ MailDotNull serves an [MCP](https://modelcontextprotocol.io) server at `http://l
 
 | Tool | What it does |
 | --- | --- |
-| `list_messages` | List caught mail, newest first, optionally filtered by text |
-| `get_message` | Read one message: text, every link, 4–8 digit codes, headers, attachment names (`includeHtml` for the HTML body) |
-| `wait_for_message` | Return the newest message matching `to` / `subject`, waiting up to `timeoutSeconds` (default 30, max 120) for one to arrive |
-| `delete_messages` | Delete one message by `id`, or clear the inbox |
+| `list_messages` | List caught mail, newest first, filtered by `query` / `from` / `to` / `subject` / `source` / `unread` / `since` / `afterId`, with `limit` + `offset` paging. Also returns `serverTime` |
+| `get_message` | Read one message: visible text, every link, likely verification codes, recipients incl. Bcc, headers, attachments. Opt in to `includeHtml` / `includeTextPart` / `includeRaw`. Accepts the ID a provider API returned for the send |
+| `wait_for_message` | Return the newest message matching `from` / `to` (To, Cc, or Bcc) / `subject`, waiting up to `timeoutSeconds` (default 30, max 55) for one to arrive |
+| `get_attachment` | Read one attachment: text formats (ics, csv, json, …) as text, images as images, anything else as a binary resource (max 5 MB) |
+| `delete_messages` | Delete messages by `ids`, or everything matching the filters with `all: true` (no filters + `all: true` clears the inbox) |
+
+`wait_for_message` returns a message that is already in the inbox if it matches, so pass `since` (the `serverTime` from a `list_messages` call made before triggering the email) or `afterId` to make sure you get the new one, not an older match. Bodies are capped (text 20 KB, HTML/raw 100 KB) so a large newsletter can't flood the agent's context.
 
 Add it to Claude Code with `claude mcp add --transport http maildotnull http://localhost:8025/mcp`; other clients (Cursor, Windsurf, Codex, …) take the same URL as an HTTP MCP server.
 

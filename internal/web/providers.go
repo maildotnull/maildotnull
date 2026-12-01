@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/maildotnull/maildotnull/internal/faults"
 	"github.com/maildotnull/maildotnull/internal/mailutil"
 	"github.com/maildotnull/maildotnull/internal/store"
@@ -123,7 +121,7 @@ func (s *server) handleResend(w http.ResponseWriter, r *http.Request) {
 	replyTo := append([]string{}, fields.ReplyTo...)
 	replyTo = append(replyTo, fields.ReplyToAlt...)
 
-	s.store.Add(store.Email{
+	e := s.store.Add(store.Email{
 		Source:      "resend",
 		From:        fields.From,
 		To:          fields.To,
@@ -138,7 +136,7 @@ func (s *server) handleResend(w http.ResponseWriter, r *http.Request) {
 		Raw:         prettyJSON(body),
 	})
 
-	writeJSON(w, http.StatusOK, map[string]string{"id": uuid.NewString()})
+	writeJSON(w, http.StatusOK, map[string]string{"id": e.ID})
 }
 
 // --- SendGrid ---------------------------------------------------------------
@@ -239,13 +237,15 @@ func (s *server) handleSendgrid(w http.ResponseWriter, r *http.Request) {
 	var pretty any
 	_ = json.Unmarshal(rawBody, &pretty)
 
-	// Each personalization is a separate message, like the real API.
+	// Each personalization is a separate message, like the real API; the
+	// X-Message-Id is the first one's store ID so get_message can find it.
+	messageID := ""
 	for _, p := range body.Personalizations {
 		subject := p.Subject
 		if subject == "" {
 			subject = body.Subject
 		}
-		s.store.Add(store.Email{
+		e := s.store.Add(store.Email{
 			Source:      "sendgrid",
 			From:        body.From.String(),
 			To:          formatSendgrid(p.To),
@@ -259,9 +259,12 @@ func (s *server) handleSendgrid(w http.ResponseWriter, r *http.Request) {
 			Attachments: attachments,
 			Raw:         prettyJSON(pretty),
 		})
+		if messageID == "" {
+			messageID = e.ID
+		}
 	}
 
-	w.Header().Set("X-Message-Id", uuid.NewString())
+	w.Header().Set("X-Message-Id", messageID)
 	w.WriteHeader(http.StatusAccepted)
 }
 
@@ -358,7 +361,7 @@ func (s *server) handleMailjet(w http.ResponseWriter, r *http.Request) {
 		if i < len(rawBody.Messages) {
 			_ = json.Unmarshal(rawBody.Messages[i], &prettyMsg)
 		}
-		s.store.Add(store.Email{
+		e := s.store.Add(store.Email{
 			Source:      "mailjet",
 			From:        from,
 			To:          formatMailjet(m.To),
@@ -377,7 +380,7 @@ func (s *server) handleMailjet(w http.ResponseWriter, r *http.Request) {
 		for _, a := range m.To {
 			recipients = append(recipients, mailjetRecipient{
 				Email:       a.Email,
-				MessageUUID: uuid.NewString(),
+				MessageUUID: e.ID,
 				MessageID:   rand.Int64N(1e15),
 				MessageHref: "http://localhost:8025",
 			})
@@ -477,7 +480,7 @@ func (s *server) handleMailgun(w http.ResponseWriter, r *http.Request) {
 	}
 	rawLines = append(rawLines, fileLines...)
 
-	s.store.Add(store.Email{
+	e := s.store.Add(store.Email{
 		Source:      "mailgun",
 		From:        from,
 		To:          to,
@@ -493,7 +496,7 @@ func (s *server) handleMailgun(w http.ResponseWriter, r *http.Request) {
 	})
 
 	writeJSON(w, http.StatusOK, map[string]string{
-		"id":      "<" + uuid.NewString() + "@" + domain + ">",
+		"id":      "<" + e.ID + "@" + domain + ">",
 		"message": "Queued. Thank you.",
 	})
 }
@@ -548,7 +551,7 @@ func (s *server) ingestPostmarkMessage(m postmarkMessage, raw json.RawMessage) p
 	}
 	var pretty any
 	_ = json.Unmarshal(raw, &pretty)
-	s.store.Add(store.Email{
+	e := s.store.Add(store.Email{
 		Source:      "postmark",
 		From:        m.From,
 		To:          mailutil.SplitAddressList(m.To),
@@ -565,7 +568,7 @@ func (s *server) ingestPostmarkMessage(m postmarkMessage, raw json.RawMessage) p
 	return postmarkResult{
 		To:          m.To,
 		SubmittedAt: time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
-		MessageID:   uuid.NewString(),
+		MessageID:   e.ID,
 		ErrorCode:   0,
 		Message:     "OK",
 	}
@@ -686,7 +689,7 @@ func (s *server) handleBrevo(w http.ResponseWriter, r *http.Request) {
 	var pretty any
 	_ = json.Unmarshal(raw, &pretty)
 
-	s.store.Add(store.Email{
+	e := s.store.Add(store.Email{
 		Source:      "brevo",
 		From:        body.Sender.String(),
 		To:          formatBrevo(body.To),
@@ -701,7 +704,7 @@ func (s *server) handleBrevo(w http.ResponseWriter, r *http.Request) {
 		Raw:         prettyJSON(pretty),
 	})
 
-	writeJSON(w, http.StatusCreated, map[string]string{"messageId": "<" + uuid.NewString() + "@maildotnull>"})
+	writeJSON(w, http.StatusCreated, map[string]string{"messageId": "<" + e.ID + "@maildotnull>"})
 }
 
 // --- Amazon SES v2 ----------------------------------------------------------
@@ -772,7 +775,7 @@ func (s *server) handleSes(w http.ResponseWriter, r *http.Request) {
 			cc = emptyToNil(body.Destination.CcAddresses)
 			bcc = emptyToNil(body.Destination.BccAddresses)
 		}
-		s.store.Add(store.Email{
+		e := s.store.Add(store.Email{
 			Source:      "ses",
 			From:        from,
 			To:          emptyToNil(to),
@@ -785,7 +788,7 @@ func (s *server) handleSes(w http.ResponseWriter, r *http.Request) {
 			Attachments: parsed.Attachments,
 			Raw:         string(mime),
 		})
-		writeJSON(w, http.StatusOK, map[string]string{"MessageId": uuid.NewString()})
+		writeJSON(w, http.StatusOK, map[string]string{"MessageId": e.ID})
 		return
 	}
 
@@ -811,7 +814,7 @@ func (s *server) handleSes(w http.ResponseWriter, r *http.Request) {
 	var pretty any
 	_ = json.Unmarshal(raw, &pretty)
 
-	s.store.Add(store.Email{
+	e := s.store.Add(store.Email{
 		Source:      "ses",
 		From:        body.FromEmailAddress,
 		To:          body.Destination.ToAddresses,
@@ -826,7 +829,7 @@ func (s *server) handleSes(w http.ResponseWriter, r *http.Request) {
 		Raw:         prettyJSON(pretty),
 	})
 
-	writeJSON(w, http.StatusOK, map[string]string{"MessageId": uuid.NewString()})
+	writeJSON(w, http.StatusOK, map[string]string{"MessageId": e.ID})
 }
 
 // --- small shared helpers ---------------------------------------------------

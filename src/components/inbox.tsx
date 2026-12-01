@@ -3,9 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import {
+  Bot,
+  Check,
   CheckCheck,
   CircleCheck,
   CircleX,
+  Copy,
   Download,
   FlaskConical,
   Globe,
@@ -410,6 +413,93 @@ function ErrorTestingPanel({
   );
 }
 
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+      title={copied ? "Copied" : "Copy"}
+      aria-label={copied ? "Copied" : "Copy"}
+      className={cn(
+        "shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground",
+        focusRing
+      )}
+    >
+      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+    </button>
+  );
+}
+
+// Relative to the page, so it stays right under MAILDOTNULL_BASE_PATH.
+const MCP_URL = new URL("mcp", document.baseURI).href;
+
+const MCP_CLIENTS = [
+  { id: "claude", label: "Claude Code", code: `claude mcp add --transport http maildotnull ${MCP_URL}` },
+  {
+    id: "cursor",
+    label: "Cursor",
+    code: JSON.stringify({ mcpServers: { maildotnull: { url: MCP_URL } } }, null, 2),
+    file: ".cursor/mcp.json",
+  },
+  {
+    id: "vscode",
+    label: "VS Code",
+    code: JSON.stringify({ servers: { maildotnull: { type: "http", url: MCP_URL } } }, null, 2),
+    file: ".vscode/mcp.json",
+  },
+] as const;
+
+/** How to connect an AI agent to the built-in MCP server. */
+function McpInstall() {
+  const [clientId, setClientId] = useState<(typeof MCP_CLIENTS)[number]["id"]>("claude");
+  const client = MCP_CLIENTS.find((c) => c.id === clientId) ?? MCP_CLIENTS[0];
+  return (
+    <div className="text-left">
+      <p className="text-xs text-muted-foreground">
+        Let coding agents wait for an email, then follow its link or read its verification code.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-1">
+        {MCP_CLIENTS.map((c) => (
+          <button
+            key={c.id}
+            aria-pressed={clientId === c.id}
+            onClick={() => setClientId(c.id)}
+            className={cn(
+              "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+              focusRing,
+              clientId === c.id
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+            )}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+      {"file" in client && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Add to <code className="font-mono">{client.file}</code>:
+        </p>
+      )}
+      <div className="mt-2 flex items-start gap-2 rounded-md border bg-background p-2">
+        <pre className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-xs leading-5 [font-variant-ligatures:none]">
+          {client.code}
+        </pre>
+        <CopyButton text={client.code} />
+      </div>
+      <p className="mt-2 flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
+        Other clients: add <code className="font-mono text-foreground">{MCP_URL}</code> as a
+        Streamable HTTP MCP server.
+      </p>
+    </div>
+  );
+}
+
 function CheatSheet() {
   return (
     <div className="h-full overflow-y-auto">
@@ -446,6 +536,15 @@ function CheatSheet() {
         <p className="text-xs text-muted-foreground">
           Any API key is accepted. Nothing is delivered, nothing is persisted.
         </p>
+        <div className="w-full rounded-lg border bg-card p-4">
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
+            <Bot className="size-4" />
+            Use it from AI agents (MCP)
+          </h3>
+          <div className="mt-1">
+            <McpInstall />
+          </div>
+        </div>
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <FlaskConical className="size-3.5" />
           You can also test errors — use the error-testing button in the header to simulate
@@ -1071,7 +1170,7 @@ export function Inbox() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<EmailDetail | null>(null);
   const [query, setQuery] = useState("");
-  const [info, setInfo] = useState<"smtp" | "http" | "errors" | null>(null);
+  const [info, setInfo] = useState<"smtp" | "http" | "mcp" | "errors" | null>(null);
   const [errorTesting, setErrorTesting] = useState<ErrorTestingState | null>(null);
   const [fullscreenPref, setFullscreen] = useState(false);
   const fullscreen = fullscreenPref && detail !== null;
@@ -1328,6 +1427,20 @@ export function Inbox() {
                     Connection examples on the start page →
                   </button>
                 </p>
+              </div>
+            )}
+          </div>
+          <div className="relative z-50 hidden lg:block">
+            <button onClick={() => setInfo(info === "mcp" ? null : "mcp")} className={pillClass}>
+              <Bot className="size-3.5" />
+              mcp
+            </button>
+            {info === "mcp" && (
+              <div className="absolute right-0 top-full z-50 mt-2 w-[28rem] max-w-[calc(100vw-2rem)] rounded-lg border bg-card p-4 shadow-lg">
+                <h3 className="text-sm font-semibold">MCP server for AI agents</h3>
+                <div className="mt-1">
+                  <McpInstall />
+                </div>
               </div>
             )}
           </div>

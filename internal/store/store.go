@@ -3,6 +3,7 @@
 package store
 
 import (
+	"html"
 	"regexp"
 	"strings"
 	"sync"
@@ -159,19 +160,37 @@ func (s *Store) List() []Summary {
 	defer s.mu.Unlock()
 	summaries := make([]Summary, len(s.emails))
 	for i, e := range s.emails {
-		summaries[i] = Summary{
-			ID:             e.ID,
-			Source:         e.Source,
-			From:           e.From,
-			To:             e.To,
-			Subject:        e.Subject,
-			ReceivedAt:     e.ReceivedAt,
-			Read:           e.Read,
-			HasAttachments: len(e.Attachments) > 0,
-			Snippet:        e.snippet,
-		}
+		summaries[i] = e.Summary()
 	}
 	return summaries
+}
+
+// Summary returns the listing shape of the message.
+func (e *Email) Summary() Summary {
+	return Summary{
+		ID:             e.ID,
+		Source:         e.Source,
+		From:           e.From,
+		To:             e.To,
+		Subject:        e.Subject,
+		ReceivedAt:     e.ReceivedAt,
+		Read:           e.Read,
+		HasAttachments: len(e.Attachments) > 0,
+		Snippet:        e.snippet,
+	}
+}
+
+// Filter returns copies of the messages for which match is true, newest first.
+func (s *Store) Filter(match func(*Email) bool) []Email {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Email
+	for _, e := range s.emails {
+		if match(e) {
+			out = append(out, *e)
+		}
+	}
+	return out
 }
 
 // Get returns a copy of the message, or false if it does not exist.
@@ -245,19 +264,17 @@ var (
 	reComments = regexp.MustCompile(`(?s)<!--.*?-->`)
 	reTags     = regexp.MustCompile(`<[^>]*>`)
 	reSpace    = regexp.MustCompile(`\s+`)
-	entities   = strings.NewReplacer(
-		"&nbsp;", " ", "&amp;", "&", "&lt;", "<", "&gt;", ">",
-		"&#39;", "'", "&apos;", "'", "&quot;", `"`,
-	)
 )
 
 // HTMLText returns the visible text of an HTML body: style/script/head blocks
 // and comments are dropped before tags are stripped. Whitespace is not collapsed.
-func HTMLText(html string) string {
-	text := reBlocks.ReplaceAllString(html, " ")
+func HTMLText(body string) string {
+	text := reBlocks.ReplaceAllString(body, " ")
 	text = reComments.ReplaceAllString(text, " ")
 	text = reTags.ReplaceAllString(text, " ")
-	return entities.Replace(text)
+	// Decode every entity (&#8217;, &rsquo;, …); RE2's \s misses U+00A0, so
+	// turn non-breaking spaces into plain ones.
+	return strings.ReplaceAll(html.UnescapeString(text), "\u00a0", " ")
 }
 
 // snippet extracts visible text only: drop style/script/head blocks and
