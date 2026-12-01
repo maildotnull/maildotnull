@@ -50,6 +50,24 @@ for (const [os, cpu, goos, goarch] of TARGETS) {
     cpu: [cpu],
     files: ["bin"],
   });
+  // npm adds README and LICENSE to every package, even with a files list.
+  copyFileSync("LICENSE", `${dir}/LICENSE`);
+  writeFileSync(
+    `${dir}/README.md`,
+    `# @maildotnull/${os}-${cpu}
+
+The prebuilt [MailDotNull](https://github.com/maildotnull/maildotnull) binary for ${os}-${cpu}.
+
+Don't install this package directly. Use [\`maildotnull\`](https://www.npmjs.com/package/maildotnull) instead —
+it picks the binary for your platform automatically:
+
+\`\`\`bash
+npx maildotnull
+\`\`\`
+
+Then open http://localhost:8025. See the [MailDotNull README](https://github.com/maildotnull/maildotnull#readme) for everything else.
+`
+  );
   console.log(`built ${dir}`);
 }
 

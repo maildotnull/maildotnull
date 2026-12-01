@@ -10,6 +10,17 @@
 </p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/maildotnull"><img src="https://img.shields.io/npm/v/maildotnull" alt="npm version" /></a>
+  <a href="https://hub.docker.com/r/maildotnull/maildotnull"><img src="https://img.shields.io/docker/v/maildotnull/maildotnull?label=docker" alt="Docker image version" /></a>
+</p>
+
+```bash
+npx maildotnull
+```
+
+Then open <http://localhost:8025> and point your app at it — [connection examples below](#connect-your-services).
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/inbox-dark.png" />
     <img src="assets/inbox-light.png" alt="MailDotNull inbox" />
