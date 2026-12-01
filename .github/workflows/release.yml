@@ -72,6 +72,12 @@ jobs:
       # which also adds provenance automatically — no token needed.
       - name: Publish
         run: |
+          # Skip versions already on npm, so a failed release can be re-run.
           for dir in dist/npm/*-*/ dist/npm/maildotnull/; do
+            name=$(node -p "require('./${dir}package.json').name")
+            if npm view "$name@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
+              echo "skip $name@${GITHUB_REF_NAME#v} (already published)"
+              continue
+            fi
             (cd "$dir" && npm publish --access public)
           done
