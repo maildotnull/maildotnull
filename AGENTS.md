@@ -6,7 +6,7 @@ A local mail catcher (like Mailpit) that also emulates the HTTP send APIs of pop
 
 - **Server**: Go 1.26+ (module `github.com/maildotnull/maildotnull`), single binary with the built SPA embedded via `go:embed`. Dependencies: `emersion/go-smtp` (SMTP listeners), `jhillyerd/enmime/v2` (MIME parsing), `google/uuid`, `modelcontextprotocol/go-sdk` (MCP server).
 - **Client**: Vite 7 + React 19 SPA, TypeScript strict mode; **pnpm only** (version pinned via `packageManager` in package.json) — do not use npm or yarn. Node is a build/dev-time dependency only.
-- **UI**: Tailwind CSS 4 (via `@tailwindcss/vite`), `lucide-react` icons, `clsx` for conditional classes.
+- **UI**: [Rax](https://rax.a31.at) (`@a31labs/rax`) components — read `node_modules/@a31labs/rax/DESIGN.md` before building UI. Tailwind CSS 4 (via `@tailwindcss/vite`) for layout, mapped to Rax tokens via `@a31labs/rax/tailwind.css`; `lucide-react` icons, `clsx` for conditional classes.
 - **No database, no auth, no test framework** — deliberate: the whole product is an ephemeral in-memory dev tool.
 
 ## Design Principles
@@ -31,7 +31,7 @@ Go server (all backend code lives under `internal/`, entry point `main.go`):
 Client (TypeScript, under `src/`):
 
 - `src/components/inbox.tsx` — the entire web UI, a single client component.
-- `src/lib/providers.ts` — provider registry: label, badge classes, endpoint, and connection hint shown in the UI cheat-sheet.
+- `src/lib/providers.ts` — provider registry: label, badge colour (a Rax `--rax-chart-*` slot), endpoint, and connection hint shown in the UI cheat-sheet.
 - `src/lib/types.ts` — `MailSource`, `StoredEmail`, and related shared types (must mirror the Go JSON shapes).
 - `src/lib/error-testing.ts` — client-side types for the error-testing panel (state lives in `internal/faults`).
 - `src/lib/{mail-checks,dark-preview}.ts` — browser-only analysis/preview logic.
@@ -43,8 +43,9 @@ Client (TypeScript, under `src/`):
 - **Run `pnpm check` before finishing** — it chains lint, `tsc --noEmit`, `go vet ./...`, and the full build (Vite + `go build`).
 - **Adding a provider** touches five places: a handler in `internal/web/providers.go`, its route in `internal/web/server.go`, the `MailSource` union in `src/lib/types.ts`, the `PROVIDERS` registry in `src/lib/providers.ts`, and a README table row. Plus its failure shapes in `internal/faults`. All ingestion goes through `store.Add`.
 - **Icons**: `lucide-react` only. Do not add other icon libraries.
-- **Styling**: Tailwind utility classes only; conditional classes via `clsx`. No CSS modules, no styled-components, no inline style objects.
-- **Dark mode**: supported via Tailwind `dark:` variants — every new UI element needs both variants.
+- **Components**: use a Rax component (imported per subpath, e.g. `@a31labs/rax/button`) whenever one fits; build custom markup only where Rax has nothing (message list rows, header chips, resize handles). Small static tables use `SimpleTable` in `inbox.tsx` — Rax `DataTable` is for sortable/paged data and always shows a row-count footer.
+- **Styling**: Tailwind utility classes only, using the Rax token names (`bg-surface`, `text-ink-2`, `border-line`, `bg-accent-soft`, …) — no raw Tailwind colours (`red-500`, `slate-200`). Conditional classes via `clsx`. No CSS modules, no styled-components, no inline style objects. Follow Rax type rules: nothing below 14px (`text-sm`), no tracked capitals.
+- **Dark mode**: handled by Rax (`data-mode` on `<html>`, toggled by Rax `ThemeToggle`/`useMode`, stored as `rax-mode`). Rax tokens adapt automatically — don't use Tailwind `dark:` variants. Check every UI change in light and dark.
 - **Path alias**: `@/*` maps to `src/*`.
 - **Linting**: ESLint 9 flat config (`eslint.config.mjs`); `pnpm lint` / `pnpm lint:fix`.
 - **Logging**: minimal `console` logging is acceptable (local dev tool), but **never log message bodies, attachments, or credentials** — log message IDs and counts only.

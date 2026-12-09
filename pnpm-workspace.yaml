@@ -1,6 +1,9 @@
 onlyBuiltDependencies:
   - esbuild
 minimumReleaseAge: 1440
+# Our own design system: take new releases right away.
+minimumReleaseAgeExclude:
+  - "@a31labs/rax"
 overrides:
   postcss: 8.5.18
 allowBuilds:

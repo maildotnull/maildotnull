@@ -17,9 +17,8 @@
     "check": "pnpm run lint && pnpm run typecheck && pnpm run build && go vet ./..."
   },
   "devDependencies": {
+    "@a31labs/rax": "^0.14.0",
     "@eslint/js": "^10.0.1",
-    "@fontsource-variable/geist": "^5.2.9",
-    "@fontsource-variable/geist-mono": "^5.2.8",
     "@tailwindcss/vite": "^4.3.2",
     "@types/node": "^26.1.1",
     "@types/react": "^19.2.17",
