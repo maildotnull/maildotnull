@@ -6,7 +6,6 @@ docs
 assets
 README.md
 AGENTS.md
-CLAUDE.md
 Dockerfile
 .dockerignore
 tsconfig.tsbuildinfo
