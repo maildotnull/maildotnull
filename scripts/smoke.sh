@@ -81,6 +81,10 @@ PNG_B64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQG
 RES=$(post_json /emails "{\"from\":\"$FROM\",\"to\":[\"$TO\"],\"subject\":\"resend\",\"text\":\"hi\",\"html\":\"$HTML\"}")
 assert_contains "resend accepts" '"id"' "$RES"
 
+RES=$(post_json /emails/batch "[{\"from\":\"$FROM\",\"to\":[\"$TO\"],\"subject\":\"resend batch1\",\"text\":\"hi\"},{\"from\":\"$FROM\",\"to\":[\"$TO\"],\"subject\":\"resend batch2\",\"text\":\"hi\"}]")
+[[ "$RES" == *'"data":'* && $(grep -o '"id":"' <<<"$RES" | wc -l) == 2 ]] \
+  && ok "resend batch accepts both" || bad "resend batch" "$RES"
+
 RES=$(curl -s -D "$TMP/sg-headers" -o /dev/null -w '%{http_code}' -X POST "$BASE/v3/mail/send" \
   -H 'Content-Type: application/json' \
   -d "{\"personalizations\":[{\"to\":[{\"email\":\"$TO\"}]}],\"from\":{\"email\":\"$FROM\"},\"subject\":\"sendgrid\",\"content\":[{\"type\":\"text/plain\",\"value\":\"hi\"},{\"type\":\"text/html\",\"value\":\"<img src='cid:smoke-logo'>\"}],\"attachments\":[{\"content\":\"$PNG_B64\",\"filename\":\"logo.png\",\"type\":\"image/png\",\"disposition\":\"inline\",\"content_id\":\"smoke-logo\"}]}")
@@ -134,7 +138,7 @@ send_smtp "smtps://localhost:$SMTPS_PORT" -k --user "any:thing" >/dev/null \
 echo "inbox api:"
 
 COUNT=$(msg_count)
-[[ "$COUNT" == 13 ]] && ok "all 13 messages stored" || bad "message count" "expected 13, got $COUNT"
+[[ "$COUNT" == 15 ]] && ok "all 15 messages stored" || bad "message count" "expected 15, got $COUNT"
 
 LIST=$(curl -s "$BASE/api/messages")
 for src in resend sendgrid mailjet mailgun postmark brevo ses smtp; do
@@ -167,7 +171,7 @@ UNREAD=$(curl -s "$BASE/api/messages" | grep -c '"read":false')
 
 curl -s -o /dev/null -X DELETE "$BASE/api/messages/$ID"
 COUNT=$(msg_count)
-[[ "$COUNT" == 12 ]] && ok "delete removes one" || bad "delete" "expected 12, got $COUNT"
+[[ "$COUNT" == 14 ]] && ok "delete removes one" || bad "delete" "expected 14, got $COUNT"
 
 RES=$(post_json /api/link-check "{\"urls\":[\"$BASE/\"]}")
 assert_contains "link check reaches a live URL" '"ok":true' "$RES"

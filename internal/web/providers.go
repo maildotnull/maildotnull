@@ -65,48 +65,25 @@ func (s *stringOrList) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Resend — POST https://api.resend.com/emails
-// Point the SDK at this server: `new Resend("re_mock", { baseUrl: "http://localhost:8025" })`
-func (s *server) handleResend(w http.ResponseWriter, r *http.Request) {
-	var body map[string]json.RawMessage
-	if err := readJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"statusCode": 400, "name": "validation_error", "message": "Invalid JSON body",
-		})
-		return
-	}
+type resendMessage struct {
+	From        string            `json:"from"`
+	To          stringOrList      `json:"to"`
+	Cc          stringOrList      `json:"cc"`
+	Bcc         stringOrList      `json:"bcc"`
+	ReplyTo     stringOrList      `json:"reply_to"`
+	ReplyToAlt  stringOrList      `json:"replyTo"`
+	Subject     string            `json:"subject"`
+	Text        string            `json:"text"`
+	HTML        string            `json:"html"`
+	Headers     map[string]string `json:"headers"`
+	Attachments []struct {
+		Filename    string `json:"filename"`
+		Content     string `json:"content"`
+		ContentType string `json:"content_type"`
+	} `json:"attachments"`
+}
 
-	var fields struct {
-		From        string            `json:"from"`
-		To          stringOrList      `json:"to"`
-		Cc          stringOrList      `json:"cc"`
-		Bcc         stringOrList      `json:"bcc"`
-		ReplyTo     stringOrList      `json:"reply_to"`
-		ReplyToAlt  stringOrList      `json:"replyTo"`
-		Subject     string            `json:"subject"`
-		Text        string            `json:"text"`
-		HTML        string            `json:"html"`
-		Headers     map[string]string `json:"headers"`
-		Attachments []struct {
-			Filename    string `json:"filename"`
-			Content     string `json:"content"`
-			ContentType string `json:"content_type"`
-		} `json:"attachments"`
-	}
-	raw, _ := json.Marshal(body)
-	_ = json.Unmarshal(raw, &fields)
-
-	if fields.From == "" || len(fields.To) == 0 {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-			"statusCode": 422, "name": "missing_required_field", "message": "Missing `from` or `to` field",
-		})
-		return
-	}
-
-	if faults.ApplyHTTPFault(w, r, "resend") {
-		return
-	}
-
+func (s *server) ingestResendMessage(fields resendMessage, raw json.RawMessage) store.Email {
 	attachments := make([]store.Attachment, 0, len(fields.Attachments))
 	for _, a := range fields.Attachments {
 		content := mailutil.DecodeBase64(a.Content)
@@ -121,7 +98,10 @@ func (s *server) handleResend(w http.ResponseWriter, r *http.Request) {
 	replyTo := append([]string{}, fields.ReplyTo...)
 	replyTo = append(replyTo, fields.ReplyToAlt...)
 
-	e := s.store.Add(store.Email{
+	var pretty any
+	_ = json.Unmarshal(raw, &pretty)
+
+	return s.store.Add(store.Email{
 		Source:      "resend",
 		From:        fields.From,
 		To:          fields.To,
@@ -133,10 +113,86 @@ func (s *server) handleResend(w http.ResponseWriter, r *http.Request) {
 		HTML:        fields.HTML,
 		Headers:     headersOrEmpty(fields.Headers),
 		Attachments: attachments,
-		Raw:         prettyJSON(body),
+		Raw:         prettyJSON(pretty),
 	})
+}
 
+// Resend — POST https://api.resend.com/emails
+// Point the SDK at this server: `new Resend("re_mock", { baseUrl: "http://localhost:8025" })`
+func (s *server) handleResend(w http.ResponseWriter, r *http.Request) {
+	var raw json.RawMessage
+	var fields resendMessage
+	if err := readJSON(r, &raw); err != nil || json.Unmarshal(raw, &fields) != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"statusCode": 400, "name": "validation_error", "message": "Invalid JSON body",
+		})
+		return
+	}
+
+	if fields.From == "" || len(fields.To) == 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"statusCode": 422, "name": "missing_required_field", "message": "Missing `from` or `to` field",
+		})
+		return
+	}
+
+	if faults.ApplyHTTPFault(w, r, "resend") {
+		return
+	}
+
+	e := s.ingestResendMessage(fields, raw)
 	writeJSON(w, http.StatusOK, map[string]string{"id": e.ID})
+}
+
+// Resend batch — POST https://api.resend.com/emails/batch
+func (s *server) handleResendBatch(w http.ResponseWriter, r *http.Request) {
+	var raw json.RawMessage
+	if err := readJSON(r, &raw); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"statusCode": 400, "name": "validation_error", "message": "Invalid JSON body",
+		})
+		return
+	}
+
+	var rawList []json.RawMessage
+	if err := json.Unmarshal(raw, &rawList); err != nil || len(rawList) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"statusCode": 400, "name": "validation_error", "message": "Expected a non-empty array of emails",
+		})
+		return
+	}
+
+	// Validate all items up front — Resend batch sends are atomic by default.
+	messages := make([]resendMessage, len(rawList))
+	for i, itemRaw := range rawList {
+		if err := json.Unmarshal(itemRaw, &messages[i]); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"statusCode": 400, "name": "validation_error", "message": "Invalid email object in batch",
+			})
+			return
+		}
+		if messages[i].From == "" || len(messages[i].To) == 0 {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+				"statusCode": 422, "name": "missing_required_field", "message": "Missing `from` or `to` field",
+			})
+			return
+		}
+	}
+
+	if faults.ApplyHTTPFault(w, r, "resend") {
+		return
+	}
+
+	type resendBatchItem struct {
+		ID string `json:"id"`
+	}
+	data := make([]resendBatchItem, 0, len(messages))
+	for i, m := range messages {
+		e := s.ingestResendMessage(m, rawList[i])
+		data = append(data, resendBatchItem{ID: e.ID})
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"data": data})
 }
 
 // --- SendGrid ---------------------------------------------------------------

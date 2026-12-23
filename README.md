@@ -104,7 +104,7 @@ Each provider is mocked at the exact path its SDK calls, so switching is one con
 | Provider | Mock endpoint | How to point the SDK at MailDotNull |
 | --- | --- | --- |
 | SMTP | `smtp://localhost:1025` / `:1587` / `:1465` | host `localhost`, port `1025` (plain), `1587` (STARTTLS), or `1465` (TLS) — TLS cert is self-signed |
-| Resend | `POST /emails` | `new Resend("re_mock", { baseUrl: "http://localhost:8025" })` |
+| Resend | `POST /emails`, `POST /emails/batch` | `new Resend("re_mock", { baseUrl: "http://localhost:8025" })` |
 | SendGrid | `POST /v3/mail/send` | `client.setDefaultRequest("baseUrl", "http://localhost:8025")` |
 | Mailjet | `POST /v3.1/send` | `new Mailjet({ apiKey, apiSecret, config: { host: "localhost:8025" } })` |
 | Mailgun | `POST /v3/{domain}/messages` | `mailgun.client({ username: "api", key: "mock", url: "http://localhost:8025" })` |

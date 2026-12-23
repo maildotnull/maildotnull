@@ -45,6 +45,7 @@ func NewHandler(st *store.Store, spa fs.FS, basePath string) http.Handler {
 	// Provider emulation at the paths the real SDKs call. Literal patterns
 	// (e.g. /v3/mail/send) take precedence over the Mailgun {domain} wildcard.
 	mux.HandleFunc("POST /emails", s.handleResend)                // Resend
+	mux.HandleFunc("POST /emails/batch", s.handleResendBatch)     // Resend batch
 	mux.HandleFunc("POST /v3/mail/send", s.handleSendgrid)        // SendGrid
 	mux.HandleFunc("POST /v3.1/send", s.handleMailjet)            // Mailjet
 	mux.HandleFunc("POST /email", s.handlePostmark)               // Postmark
