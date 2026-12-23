@@ -85,6 +85,14 @@ RES=$(post_json /emails/batch "[{\"from\":\"$FROM\",\"to\":[\"$TO\"],\"subject\"
 [[ "$RES" == *'"data":'* && $(grep -o '"id":"' <<<"$RES" | wc -l) == 2 ]] \
   && ok "resend batch accepts both" || bad "resend batch" "$RES"
 
+RES=$(post_json /emails "{\"from\":\"$FROM\",\"to\":\"$TO\",\"subject\":\"resend numeric header\",\"headers\":{\"X-Priority\":1}}")
+assert_contains "resend ignores mistyped optional fields" '"id"' "$RES"
+
+RES=$(curl -s -X POST "$BASE/emails/batch" -H 'Content-Type: application/json' -H 'x-batch-validation: permissive' \
+  -d "[{\"from\":\"$FROM\"},{\"from\":\"$FROM\",\"to\":\"$TO\",\"subject\":\"resend permissive\"}]")
+[[ "$RES" == *'"index":0'* && $(grep -o '"id":"' <<<"$RES" | wc -l) == 1 ]] \
+  && ok "resend permissive batch reports invalid items" || bad "resend permissive batch" "$RES"
+
 RES=$(curl -s -D "$TMP/sg-headers" -o /dev/null -w '%{http_code}' -X POST "$BASE/v3/mail/send" \
   -H 'Content-Type: application/json' \
   -d "{\"personalizations\":[{\"to\":[{\"email\":\"$TO\"}]}],\"from\":{\"email\":\"$FROM\"},\"subject\":\"sendgrid\",\"content\":[{\"type\":\"text/plain\",\"value\":\"hi\"},{\"type\":\"text/html\",\"value\":\"<img src='cid:smoke-logo'>\"}],\"attachments\":[{\"content\":\"$PNG_B64\",\"filename\":\"logo.png\",\"type\":\"image/png\",\"disposition\":\"inline\",\"content_id\":\"smoke-logo\"}]}")
@@ -138,7 +146,7 @@ send_smtp "smtps://localhost:$SMTPS_PORT" -k --user "any:thing" >/dev/null \
 echo "inbox api:"
 
 COUNT=$(msg_count)
-[[ "$COUNT" == 15 ]] && ok "all 15 messages stored" || bad "message count" "expected 15, got $COUNT"
+[[ "$COUNT" == 17 ]] && ok "all 17 messages stored" || bad "message count" "expected 17, got $COUNT"
 
 LIST=$(curl -s "$BASE/api/messages")
 for src in resend sendgrid mailjet mailgun postmark brevo ses smtp; do
@@ -171,7 +179,7 @@ UNREAD=$(curl -s "$BASE/api/messages" | grep -c '"read":false')
 
 curl -s -o /dev/null -X DELETE "$BASE/api/messages/$ID"
 COUNT=$(msg_count)
-[[ "$COUNT" == 14 ]] && ok "delete removes one" || bad "delete" "expected 14, got $COUNT"
+[[ "$COUNT" == 16 ]] && ok "delete removes one" || bad "delete" "expected 16, got $COUNT"
 
 RES=$(post_json /api/link-check "{\"urls\":[\"$BASE/\"]}")
 assert_contains "link check reaches a live URL" '"ok":true' "$RES"

@@ -83,6 +83,18 @@ type resendMessage struct {
 	} `json:"attachments"`
 }
 
+// parseResendMessage reports false only when raw is not a JSON object;
+// mistyped optional fields are dropped rather than failing the send.
+func parseResendMessage(raw json.RawMessage) (resendMessage, bool) {
+	var fields resendMessage
+	var object map[string]json.RawMessage
+	if json.Unmarshal(raw, &object) != nil {
+		return fields, false
+	}
+	_ = json.Unmarshal(raw, &fields)
+	return fields, true
+}
+
 func (s *server) ingestResendMessage(fields resendMessage, raw json.RawMessage) store.Email {
 	attachments := make([]store.Attachment, 0, len(fields.Attachments))
 	for _, a := range fields.Attachments {
@@ -121,8 +133,9 @@ func (s *server) ingestResendMessage(fields resendMessage, raw json.RawMessage) 
 // Point the SDK at this server: `new Resend("re_mock", { baseUrl: "http://localhost:8025" })`
 func (s *server) handleResend(w http.ResponseWriter, r *http.Request) {
 	var raw json.RawMessage
-	var fields resendMessage
-	if err := readJSON(r, &raw); err != nil || json.Unmarshal(raw, &fields) != nil {
+	err := readJSON(r, &raw)
+	fields, ok := parseResendMessage(raw)
+	if err != nil || !ok {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"statusCode": 400, "name": "validation_error", "message": "Invalid JSON body",
 		})
@@ -162,37 +175,60 @@ func (s *server) handleResendBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate all items up front — Resend batch sends are atomic by default.
+	type resendBatchItem struct {
+		ID string `json:"id"`
+	}
+	type resendBatchError struct {
+		Index   int    `json:"index"`
+		Message string `json:"message"`
+	}
+
+	// Validate all items before storing any: strict batches (the default) are
+	// atomic, permissive ones skip invalid items and report them in `errors`.
+	permissive := r.Header.Get("x-batch-validation") == "permissive"
 	messages := make([]resendMessage, len(rawList))
+	invalid := make(map[int]bool)
+	itemErrors := []resendBatchError{}
 	for i, itemRaw := range rawList {
-		if err := json.Unmarshal(itemRaw, &messages[i]); err != nil {
+		m, ok := parseResendMessage(itemRaw)
+		if !ok {
 			writeJSON(w, http.StatusBadRequest, map[string]any{
 				"statusCode": 400, "name": "validation_error", "message": "Invalid email object in batch",
 			})
 			return
 		}
-		if messages[i].From == "" || len(messages[i].To) == 0 {
+		messages[i] = m
+		if m.From != "" && len(m.To) > 0 {
+			continue
+		}
+		if !permissive {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 				"statusCode": 422, "name": "missing_required_field", "message": "Missing `from` or `to` field",
 			})
 			return
 		}
+		invalid[i] = true
+		itemErrors = append(itemErrors, resendBatchError{Index: i, Message: "Missing `from` or `to` field"})
 	}
 
 	if faults.ApplyHTTPFault(w, r, "resend") {
 		return
 	}
 
-	type resendBatchItem struct {
-		ID string `json:"id"`
-	}
 	data := make([]resendBatchItem, 0, len(messages))
 	for i, m := range messages {
+		if invalid[i] {
+			continue
+		}
 		e := s.ingestResendMessage(m, rawList[i])
 		data = append(data, resendBatchItem{ID: e.ID})
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"data": data})
+	response := map[string]any{"data": data}
+	if permissive {
+		response["errors"] = itemErrors
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 // --- SendGrid ---------------------------------------------------------------
